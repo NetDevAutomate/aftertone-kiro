@@ -173,6 +173,22 @@ def test_install_keeps_existing_steering_and_backs_up_prompts(env):
     assert list(prompt.parent.glob("aftertone-on.md.bak.*"))
 
 
+def test_install_twice_writes_no_second_backup(env):
+    install.install(bin_cmd="/opt/bin/aftertone-kiro")
+    prompts = env["kiro"] / "prompts"
+    assert not list(prompts.glob("*.bak.*"))
+    report = install.install(bin_cmd="/opt/bin/aftertone-kiro")
+    assert not list(prompts.glob("*.bak.*"))
+    assert any(line.startswith("unchanged: ") for line in report)
+
+
+def test_toggle_prompt_routes_on_off_status_to_cli(env):
+    install.install(bin_cmd="/opt/bin/aftertone-kiro")
+    text = (env["kiro"] / "prompts" / "aftertone-toggle.md").read_text()
+    for sub in ("on", "off", "status", "toggle"):
+        assert f"`/opt/bin/aftertone-kiro {sub}`" in text
+
+
 def test_install_then_uninstall(env):
     install.install(bin_cmd="/opt/bin/aftertone-kiro")
     install.uninstall(remove_steering=True)

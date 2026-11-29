@@ -54,8 +54,16 @@ PROMPT_TEXT = {
         "shell command, then confirm in one short line (no <spoken_summary> tag):\n\n`{bin} off`\n"
     ),
     "toggle": (
-        "Toggle Aftertone spoken summaries for THIS kiro-cli session by running exactly this "
-        "shell command, then confirm in one short line:\n\n`{bin} toggle`\n"
+        "Aftertone spoken summaries for THIS kiro-cli session. Look at the word the user typed "
+        "right after `@aftertone-toggle` in this message and run exactly ONE shell command, "
+        "nothing else first:\n\n"
+        "- `on`     → `{bin} on`\n"
+        "- `off`    → `{bin} off`\n"
+        "- `status` → `{bin} status`\n"
+        "- no word (or anything else) → `{bin} toggle`\n\n"
+        "Then confirm in one short line which state the session is now in (for `status`, "
+        "summarise the JSON in one or two lines). End the reply with a <spoken_summary> tag "
+        "only when the session ended up ON.\n"
     ),
     "status": (
         "Show the Aftertone (kiro-cli) status by running exactly this shell command, then "
@@ -115,6 +123,13 @@ def hook_document(bin_cmd: str) -> dict:
 
 def _write(path: Path, text: str, report: list, mode: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                report.append(f"unchanged: {path}")
+                return
+        except (OSError, UnicodeDecodeError):
+            pass
     _backup(path, report)
     path.write_text(text, encoding="utf-8")
     try:
