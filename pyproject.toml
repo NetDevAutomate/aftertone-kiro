@@ -1,7 +1,7 @@
 [project]
 name = "aftertone-kiro"
 version = "0.1.0"
-description = "kiro-cli adapter for Aftertone: speak <spoken_summary> tags via the local Aftertone tts_daemon"
+description = "Standalone kiro-cli adapter for Aftertone: speaks each reply's <spoken_summary> through the local Aftertone tts_daemon"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
