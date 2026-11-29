@@ -1,5 +1,8 @@
 # aftertone-kiro
 
+[![CI](https://github.com/NetDevAutomate/aftertone-kiro/actions/workflows/ci.yml/badge.svg)](https://github.com/NetDevAutomate/aftertone-kiro/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 kiro-cli adapter for [Aftertone](https://github.com/omarelkhal/aftertone): speaks the
 `<spoken_summary>` tag at the end of each agent reply through the local Aftertone
 `tts_daemon`.
@@ -38,22 +41,40 @@ handshake).
 
 ## Install
 
-Prerequisite: Aftertone itself (daemon, ONNX assets) at `~/aftertone`, or point
-`AFTERTONE_INSTALL_DIR` at it.
+Prerequisites:
+
+1. [uv](https://docs.astral.sh/uv/) and [kiro-cli](https://kiro.dev/) (V3).
+2. Aftertone itself (daemon + ONNX voice assets) at `~/aftertone`, or point
+   `AFTERTONE_INSTALL_DIR` at it. Aftertone's one-liner installs it and starts the daemon:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/omarelkhal/aftertone/main/scripts/install.sh \
+     | bash -s -- --install-uv --start-daemon
+   ```
+
+Then:
 
 ```bash
-uv tool install git+https://github.com/<you>/aftertone-kiro   # or: uv tool install .
+uv tool install git+https://github.com/NetDevAutomate/aftertone-kiro   # or, from a clone: uv tool install .
 aftertone-kiro install      # writes ~/.kiro/hooks/aftertone.json, @aftertone-* prompts, steering
-aftertone-kiro doctor       # daemon up? hook registered? steering present?
+aftertone-kiro doctor       # daemon up? hook registered? steering present? prompts shadowed?
 ```
 
-Then restart kiro-cli (global hooks load at session start) and, in a chat:
+Restart kiro-cli (global hooks load at session start) and, in a chat:
 
 ```
 @aftertone-on        # this session speaks
 @aftertone-status
 @aftertone-off
+@aftertone-toggle    # flip; also accepts a word: @aftertone-toggle on | off | status
 ```
+
+Say `test` afterwards: the agent answers with a short `<spoken_summary>` and you should hear it.
+
+> **kiro-cli picker quirk.** Once the `@` picker starts listing files it keeps only one
+> file prompt, so you may only see `@aftertone-toggle`. That prompt therefore accepts
+> `on`, `off` or `status` after it and routes to the same CLI subcommand; with no word
+> it toggles. The other prompts still work when typed in full.
 
 `aftertone-kiro on --all` speaks in every session; `aftertone-kiro off --all` mutes the
 adapter without touching Aftertone's Cursor/Claude/Codex side.
@@ -76,13 +97,29 @@ adapter without touching Aftertone's Cursor/Claude/Codex side.
 | `~/.config/aftertone-kiro/state.json` | enabled flag, session allowlist, last-spoken ids |
 | `~/.config/aftertone-kiro/hook.log` | one line per Stop event (`ok …` / `skip …` / `error …`) |
 
-Replaced files are backed up as `<name>.bak.<timestamp>`. Pre-adapter leftovers
+Files are rewritten only when their content changed; the previous version is backed up as
+`<name>.bak.<timestamp>`. Pre-adapter leftovers
 (`~/.kiro/hooks/aftertone-speak.py`, `aftertone-kiro.json`) are moved to
 `~/.config/aftertone-kiro/legacy/`.
 
 Settings shared with Aftertone (read, never written): `enabled` (global kill switch),
 `speed`, `lang`, `total_step`, `mode`, `quiet_hours`, `summary_mode` /
 `only_speak_spoken_summary`, `spoken_summary_max_chars`, `port`.
+
+## Troubleshooting
+
+`aftertone-kiro doctor` exits non-zero and lists one line per problem:
+
+- **daemon not reachable** — start it: `cd ~/aftertone/py && uv run python tts_daemon_ctl.py start --repo-root ..`
+- **global Stop hook not installed** — `aftertone-kiro install`, then restart kiro-cli.
+- **steering rule missing** — agents will not write the `<spoken_summary>` tag; re-run `install`.
+- **skill … shadows the @aftertone-… prompt** — a `~/.kiro/skills/aftertone-*` entry (typically
+  Aftertone's Codex skills symlinked from `~/.agents/skills`) hides the prompt and would
+  register the wrong allowlist. Remove the symlink with the `rm` shown.
+- **Nothing speaks but doctor is green** — check `aftertone-kiro status`:
+  `this_session_speaks` must be `true`. `@aftertone-on` works by having the agent *run*
+  `aftertone-kiro on`; if it merely says "on", the session is not registered.
+  `~/.config/aftertone-kiro/hook.log` shows `skip session_not_enabled` in that case.
 
 ## Design constraints
 
