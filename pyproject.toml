@@ -1,0 +1,34 @@
+[project]
+name = "aftertone-kiro"
+version = "0.1.0"
+description = "kiro-cli adapter for Aftertone: speak <spoken_summary> tags via the local Aftertone tts_daemon"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+aftertone-kiro = "aftertone_kiro.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aftertone_kiro"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/aftertone_kiro/install.py" = ["E501"]  # steering text must match the rule verbatim
