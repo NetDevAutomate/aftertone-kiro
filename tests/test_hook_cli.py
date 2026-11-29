@@ -173,6 +173,26 @@ def test_install_keeps_existing_steering_and_backs_up_prompts(env):
     assert list(prompt.parent.glob("aftertone-on.md.bak.*"))
 
 
+def test_shadowing_skill_symlink_is_reported_by_install_and_doctor(env, capsys):
+    skills = env["kiro"] / "skills"
+    skills.mkdir(parents=True)
+    target = env["home"] / ".agents" / "skills" / "aftertone-on"
+    target.mkdir(parents=True)
+    (skills / "aftertone-on").symlink_to(target)
+    (skills / "aftertone-off").mkdir()  # a real directory shadows too
+    (skills / "unrelated").mkdir()
+
+    assert sorted(p.name for p in install.shadowing_skills()) == ["aftertone-off", "aftertone-on"]
+    report = install.install(bin_cmd="/opt/bin/aftertone-kiro")
+    warnings = [line for line in report if line.startswith("WARNING: skill ")]
+    assert len(warnings) == 2 and "aftertone-on prompt" in " ".join(warnings)
+
+    rc = cli.main(["doctor"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert sum("shadows the @aftertone-" in i for i in out["issues"]) == 2
+
+
 def test_install_twice_writes_no_second_backup(env):
     install.install(bin_cmd="/opt/bin/aftertone-kiro")
     prompts = env["kiro"] / "prompts"

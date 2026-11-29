@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shlex
 import sys
 from typing import Optional
 
@@ -165,6 +166,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         issues.append(f"steering rule missing: {steering} (agents won't emit the tag)")
     if not paths.kiro_sessions_dir().is_dir():
         issues.append(f"kiro sessions dir missing: {paths.kiro_sessions_dir()} (CLI V3 only)")
+    for p in install.shadowing_skills():
+        issues.append(
+            f"skill {p} shadows the @{p.name} prompt — kiro-cli hides a file prompt behind a "
+            f"same-named skill, and the Codex skill of that name registers the wrong "
+            f"allowlist; remove it: rm {shlex.quote(str(p))}"
+        )
     log = paths.hook_log_file()
     last = None
     if log.is_file():

@@ -139,6 +139,23 @@ def _write(path: Path, text: str, report: list, mode: int = 0o644) -> None:
     report.append(f"wrote: {path}")
 
 
+def shadowing_skills() -> list:
+    """Skills in ~/.kiro/skills whose name equals one of our prompts.
+
+    kiro-cli shows a skill instead of a same-named file prompt, and the ones seen in the
+    wild are Aftertone's own Codex skills (``~/.agents/skills/aftertone-*``) symlinked in:
+    they run ``python -m aftertone on`` against the Codex allowlist, so the kiro session
+    stays silent. Returns the offending paths (symlinks or directories).
+    """
+    skills = paths.kiro_home() / "skills"
+    found = []
+    for name in PROMPTS:
+        p = skills / f"aftertone-{name}"
+        if p.is_symlink() or p.is_dir():
+            found.append(p)
+    return found
+
+
 def install(bin_cmd: Optional[str] = None, clean_legacy: bool = True) -> list:
     report: list = []
     kiro = paths.kiro_home()
@@ -171,6 +188,11 @@ def install(bin_cmd: Optional[str] = None, clean_legacy: bool = True) -> list:
                 report.append(f"moved broken leftover: {legacy} -> {dest}")
 
     report.append(f"hook command: {hook_command(bin_cmd)}")
+    for p in shadowing_skills():
+        report.append(
+            f"WARNING: skill {p} shadows the @{p.name} prompt (kiro-cli hides a file prompt "
+            f"behind a same-named skill); remove it: rm {shlex.quote(str(p))}"
+        )
     report.append("restart kiro-cli sessions to load the new global hook")
     return report
 
