@@ -73,10 +73,17 @@ def _content_text(content: object) -> str:
 
 
 def last_assistant_message(path: Path) -> Optional[AssistantMessage]:
+    """Return the last assistant message in the current turn.
+
+    Scans backward up to the previous user row so a trailing non-tagged assistant note
+    (e.g. tool commentary) in the same turn doesn't mask an earlier `<spoken_summary>`,
+    while never replaying a previous turn's tag.
+    """
     try:
         lines = _tail_lines(path)
     except OSError:
         return None
+    latest: Optional[AssistantMessage] = None
     for line in reversed(lines):
         line = line.strip()
         if not line:
@@ -86,14 +93,25 @@ def last_assistant_message(path: Path) -> Optional[AssistantMessage]:
         except json.JSONDecodeError:
             continue
         payload = row.get("payload") if isinstance(row, dict) else None
-        if not isinstance(payload, dict) or payload.get("type") != "assistant":
+        if not isinstance(payload, dict):
+            continue
+        ptype = payload.get("type")
+        if ptype == "user":
+            if latest is not None:
+                break
+            continue
+        if ptype != "assistant":
             continue
         text = _content_text(payload.get("content")).strip()
         if not text:
             continue
-        return AssistantMessage(
+        msg = AssistantMessage(
             id=str(row.get("id") or ""),
             content=text,
             timestamp=str(row.get("timestamp") or ""),
         )
-    return None
+        if "</spoken_summary>" in text.lower():
+            return msg
+        if latest is None:
+            latest = msg
+    return latest

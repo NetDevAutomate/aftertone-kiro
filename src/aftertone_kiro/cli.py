@@ -6,7 +6,7 @@ import shlex
 import sys
 from typing import Optional
 
-from aftertone_kiro import __version__, config, install, paths, speak, transcript
+from aftertone_kiro import __version__, config, install, paths, remote, speak, transcript
 
 
 def _print(obj: dict) -> None:
@@ -103,7 +103,14 @@ def _status(include_sessions: bool = True) -> dict:
     cfg = config.load_shared_config(root)
     state = config.load_state()
     port = speak.daemon_port(root, cfg)
-    health = speak.daemon_health(port)
+    target = remote.resolve_remote_target(cfg, local_port=port)
+    if target.mode == "remote":
+        health = target.health
+    elif target.mode == "ssh_no_tunnel":
+        health = None
+    else:
+        health = speak.daemon_health(port)
+    quiet_now = speak.in_quiet_hours(str(cfg.get("quiet_hours", "") or ""))
     sid = config.current_session_id()
     hook_doc = install.installed_hook()
     out = {
@@ -116,22 +123,28 @@ def _status(include_sessions: bool = True) -> dict:
         "lang": cfg.get("lang", "en"),
         "speed": cfg.get("speed", 1.0),
         "quiet_hours": cfg.get("quiet_hours", ""),
+        "in_quiet_hours": quiet_now,
         "kiro_enabled": state["enabled"],
         "session_mode": state["session_mode"],
         "this_session": sid,
         "this_session_speaks": bool(
             state["enabled"]
+            and not quiet_now
             and (cfg == {} or config.truthy(cfg.get("enabled"), True))
             and (state["session_mode"] == "all" or (sid and sid in state["sessions"]))
         ),
         "daemon_port": port,
         "daemon_up": health is not None,
         "daemon": health,
+        "remote_mode": target.mode,
+        "ssh_session": target.ssh_detected,
         "global_hook": str(paths.kiro_home() / "hooks" / install.HOOK_FILE),
         "global_hook_registered": hook_doc is not None,
         "state_file": str(paths.state_file()),
         "hook_log": str(paths.hook_log_file()),
     }
+    if target.base_url:
+        out["remote_target"] = target.base_url
     if include_sessions:
         out["sessions"] = state["sessions"]
     return out
@@ -145,12 +158,21 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     s = _status(include_sessions=False)
     issues = []
-    if not s["shared_config_found"]:
+    is_remote_flow = s["remote_mode"] != "local"
+    if not s["shared_config_found"] and not is_remote_flow:
         issues.append(
             f"shared config missing: {s['shared_config']} (is Aftertone installed "
             f"at {s['install_root']}? set AFTERTONE_INSTALL_DIR)"
         )
-    if not s["daemon_up"]:
+    if s["remote_mode"] == "ssh_no_tunnel":
+        fwd = remote.ssh_forward_port(config.load_shared_config(paths.install_root())) or (
+            remote.DEFAULT_SSH_FORWARD_PORT
+        )
+        issues.append(
+            f"SSH tunnel not reachable (add `RemoteForward {fwd} 127.0.0.1:8765` to your "
+            f"local ~/.ssh/config and ensure tts_daemon is running locally)"
+        )
+    elif not s["daemon_up"]:
         issues.append(
             f"daemon not reachable on 127.0.0.1:{s['daemon_port']} — start it: "
             f"cd {s['install_root']}/py && uv run python tts_daemon_ctl.py start --repo-root .."
@@ -217,12 +239,34 @@ def cmd_speak(args: argparse.Namespace) -> int:
             )
             return 1
     port = speak.daemon_port(root, cfg)
-    try:
-        status, data = speak.post_say(port, speak.say_payload(text, cfg))
-    except OSError as exc:
-        _print({"ok": False, "error": f"daemon_unreachable port={port}: {exc}"})
+    target = remote.resolve_remote_target(cfg, local_port=port)
+    if target.mode == "ssh_no_tunnel":
+        fwd = target.port or remote.DEFAULT_SSH_FORWARD_PORT
+        _print(
+            {
+                "ok": False,
+                "error": f"ssh_no_tunnel: {target.reason}",
+                "hint": f"Add `RemoteForward {fwd} 127.0.0.1:8765` to your local ~/.ssh/config",
+            }
+        )
         return 1
-    _print({"ok": True, "http": status, "response": data, "text": text})
+    try:
+        if target.mode == "remote" and target.base_url:
+            status, data = speak.post_say_url(
+                target.base_url,
+                speak.say_payload(text, cfg),
+                headers={remote.REMOTE_HEADER: "1"},
+            )
+        else:
+            status, data = speak.post_say(port, speak.say_payload(text, cfg))
+    except OSError as exc:
+        where = target.base_url if target.mode == "remote" else f"port={port}"
+        _print({"ok": False, "error": f"daemon_unreachable {where}: {exc}"})
+        return 1
+    out = {"ok": True, "http": status, "response": data, "text": text}
+    if target.mode == "remote" and target.base_url:
+        out["remote_target"] = target.base_url
+    _print(out)
     return 0
 
 

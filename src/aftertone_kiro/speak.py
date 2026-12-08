@@ -1,9 +1,11 @@
 """Turn an assistant reply into a /say payload and send it to the Aftertone daemon."""
 
 import json
+import os
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -12,6 +14,9 @@ from aftertone_kiro.config import cfg_float, cfg_int, truthy
 from aftertone_kiro.paths import daemon_port_file
 
 DEFAULT_PORT = 8765
+
+_OPEN_SPOKEN_TAG = re.compile(r"<spoken_summary(?:\s[^>]*)?>", re.IGNORECASE)
+_CLOSE_SPOKEN_TAG = re.compile(r"</spoken_summary>", re.IGNORECASE)
 
 _MD_RULES = [
     (re.compile(r"```.*?```", re.S), " "),
@@ -26,16 +31,17 @@ _MD_RULES = [
 
 def extract_spoken_summary(text: str) -> Optional[str]:
     """Return the body of the LAST <spoken_summary>…</spoken_summary> block, or None."""
-    close = text.rfind("</spoken_summary>")
-    if close == -1:
+    close_match = None
+    for m in _CLOSE_SPOKEN_TAG.finditer(text):
+        close_match = m
+    if close_match is None:
         return None
-    open_tag = text.rfind("<spoken_summary", 0, close)
-    if open_tag == -1:
+    open_match = None
+    for m in _OPEN_SPOKEN_TAG.finditer(text, 0, close_match.start()):
+        open_match = m
+    if open_match is None:
         return None
-    gt = text.find(">", open_tag, close)
-    if gt == -1:
-        return None
-    body = text[gt + 1 : close].strip()
+    body = text[open_match.end() : close_match.start()].strip()
     return body or None
 
 
@@ -62,7 +68,19 @@ def cap_text(text: str, max_chars: int) -> str:
     return cut.rstrip() + "…"
 
 
-def in_quiet_hours(spec: str, now: Optional[datetime] = None) -> bool:
+def in_quiet_hours(
+    spec: str,
+    now: Optional[datetime] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> bool:
+    source = os.environ if env is None else env
+    if (source.get("SPEAK_SUMMARY_IGNORE_QUIET") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        return False
     spec = (spec or "").strip()
     if not spec or "-" not in spec:
         return False
@@ -130,21 +148,33 @@ def daemon_port(root: Path, cfg: dict) -> int:
     return port
 
 
-def daemon_health(port: int, timeout: float = 2.0) -> Optional[dict]:
+def daemon_health_url(base_url: str, timeout: float = 2.0) -> Optional[dict]:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=timeout) as r:
+        with urllib.request.urlopen(f"{base_url.rstrip('/')}/healthz", timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError):
         return None
 
 
-def post_say(port: int, payload: dict, timeout: float = 8.0) -> tuple:
-    """POST /say. Returns (http_status, response_json_or_None). Raises on connection failure."""
+def daemon_health(port: int, timeout: float = 2.0) -> Optional[dict]:
+    return daemon_health_url(f"http://127.0.0.1:{port}", timeout=timeout)
+
+
+def post_say_url(
+    base_url: str,
+    payload: dict,
+    timeout: float = 8.0,
+    headers: Optional[Mapping[str, str]] = None,
+) -> tuple:
+    """POST /say to `base_url`. Returns (http_status, response_json_or_None)."""
+    req_headers = {"Content-Type": "application/json"}
+    if headers:
+        req_headers.update(headers)
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/say",
+        f"{base_url.rstrip('/')}/say",
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers=req_headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -154,3 +184,13 @@ def post_say(port: int, payload: dict, timeout: float = 8.0) -> tuple:
         except ValueError:
             data = None
         return resp.status, data
+
+
+def post_say(
+    port: int,
+    payload: dict,
+    timeout: float = 8.0,
+    headers: Optional[Mapping[str, str]] = None,
+) -> tuple:
+    """POST /say. Returns (http_status, response_json_or_None). Raises on connection failure."""
+    return post_say_url(f"http://127.0.0.1:{port}", payload, timeout=timeout, headers=headers)

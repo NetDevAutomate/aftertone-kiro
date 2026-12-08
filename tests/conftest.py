@@ -22,6 +22,12 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("AFTERTONE_KIRO_STATE_DIR", str(state))
     monkeypatch.delenv("KIRO_SESSION_ID", raising=False)
     monkeypatch.delenv("AFTERTONE_KIRO_BIN", raising=False)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.delenv("SSH_CLIENT", raising=False)
+    monkeypatch.delenv("SSH_TTY", raising=False)
+    monkeypatch.delenv("AFTERTONE_REMOTE_PORT", raising=False)
+    monkeypatch.delenv("AFTERTONE_REMOTE_URL", raising=False)
+    monkeypatch.delenv("SPEAK_SUMMARY_IGNORE_QUIET", raising=False)
     return {"home": home, "root": root, "kiro": kiro, "state": state}
 
 
@@ -54,6 +60,7 @@ class FakeDaemon:
 
     def __init__(self) -> None:
         self.calls: list = []
+        self.headers: list = []
         daemon = self
 
         class H(BaseHTTPRequestHandler):
@@ -79,6 +86,7 @@ class FakeDaemon:
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if self.path == "/say":
                     daemon.calls.append(body)
+                    daemon.headers.append({k.lower(): v for k, v in self.headers.items()})
                     self._json(202, {"id": f"job-{len(daemon.calls)}"})
                 else:
                     self.send_error(404)

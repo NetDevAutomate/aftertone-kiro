@@ -217,11 +217,14 @@ def test_install_then_uninstall(env):
     assert not list((env["kiro"] / "prompts").glob("aftertone-*.md"))
 
 
-def test_hook_command_quotes_paths_with_spaces():
+def test_hook_command_quotes_paths_with_spaces(env):
     assert install.hook_command("/Users/a b/aftertone-kiro") == "'/Users/a b/aftertone-kiro' hook"
     assert install.hook_command("'/usr/bin/python3' -m aftertone_kiro") == (
         "'/usr/bin/python3' -m aftertone_kiro hook"
     )
+    install.install(bin_cmd="/Users/a b/aftertone-kiro")
+    prompt = (env["kiro"] / "prompts" / "aftertone-on.md").read_text()
+    assert "`'/Users/a b/aftertone-kiro' on`" in prompt
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "[]", "42"])

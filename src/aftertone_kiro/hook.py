@@ -17,7 +17,7 @@ import urllib.error
 from datetime import datetime, timezone
 from typing import Optional
 
-from aftertone_kiro import config, paths, speak, transcript
+from aftertone_kiro import config, paths, remote, speak, transcript
 
 LOG_MAX_BYTES = 1_000_000
 
@@ -69,7 +69,7 @@ def run(event: dict, env: Optional[dict] = None) -> str:
         return "skip kiro_disabled"
     if state["session_mode"] == "allowlist" and sid not in state["sessions"]:
         return f"skip session_not_enabled {sid}"
-    if speak.in_quiet_hours(str(cfg.get("quiet_hours", "") or "")):
+    if speak.in_quiet_hours(str(cfg.get("quiet_hours", "") or ""), env=env):
         return "skip quiet_hours"
 
     # Future-proof: if kiro-cli ever adds the reply to the event, prefer it.
@@ -94,13 +94,27 @@ def run(event: dict, env: Optional[dict] = None) -> str:
         return "skip no_speakable_text"
 
     port = speak.daemon_port(root, cfg)
+    target = remote.resolve_remote_target(cfg, env, local_port=port)
+    if target.mode == "ssh_no_tunnel":
+        return f"skip ssh_no_tunnel {target.reason}"
+
     payload = speak.say_payload(text, cfg)
+    via = "local"
     try:
-        status, data = speak.post_say(port, payload)
+        if target.mode == "remote" and target.base_url:
+            via = "remote_ssh"
+            status, data = speak.post_say_url(
+                target.base_url,
+                payload,
+                headers={remote.REMOTE_HEADER: "1"},
+            )
+        else:
+            status, data = speak.post_say(port, payload)
     except urllib.error.HTTPError as exc:
         return f"error daemon_http {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
-        return f"error daemon_unreachable port={port} {str(exc)[:120]}"
+        where = target.base_url if via == "remote_ssh" else f"port={port}"
+        return f"error daemon_unreachable {where} {str(exc)[:120]}"
 
     if msg_id:
         state.setdefault("last_spoken", {})[sid] = msg_id
@@ -112,7 +126,8 @@ def run(event: dict, env: Optional[dict] = None) -> str:
         except OSError:
             pass
     job = (data or {}).get("id") if isinstance(data, dict) else None
-    return f"ok http={status} job={job} chars={len(text)}"
+    suffix = f" via={via}" if via != "local" else ""
+    return f"ok http={status} job={job} chars={len(text)}{suffix}"
 
 
 def main() -> int:

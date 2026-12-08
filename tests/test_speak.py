@@ -14,6 +14,15 @@ def test_extract_missing_or_empty():
     assert speak.extract_spoken_summary("<spoken_summary>unclosed") is None
 
 
+def test_extract_case_insensitive_and_strict_tag_name():
+    assert speak.extract_spoken_summary("<SPOKEN_SUMMARY>Upper!!</SPOKEN_SUMMARY>") == "Upper!!"
+    assert (
+        speak.extract_spoken_summary('<spoken_summary state="happy">Attr!!</spoken_summary>')
+        == "Attr!!"
+    )
+    assert speak.extract_spoken_summary("<spoken_summary_note>nope</spoken_summary>") is None
+
+
 def test_strip_markdown_keeps_prose():
     s = speak.strip_markdown("Done. See `cli.py` and **bold** [link](http://x) ```code```.")
     assert s == "Done. See cli.py and bold link ."
@@ -43,11 +52,19 @@ def test_build_speech_text_caps_length():
 
 
 def test_quiet_hours_overnight_and_daytime():
-    assert speak.in_quiet_hours("22:00-08:00", datetime(2026, 1, 1, 23, 0)) is True
-    assert speak.in_quiet_hours("22:00-08:00", datetime(2026, 1, 1, 12, 0)) is False
-    assert speak.in_quiet_hours("09:00-17:00", datetime(2026, 1, 1, 12, 0)) is True
-    assert speak.in_quiet_hours("", datetime(2026, 1, 1, 12, 0)) is False
-    assert speak.in_quiet_hours("garbage", datetime(2026, 1, 1, 12, 0)) is False
+    assert speak.in_quiet_hours("22:00-08:00", datetime(2026, 1, 1, 23, 0), env={}) is True
+    assert speak.in_quiet_hours("22:00-08:00", datetime(2026, 1, 1, 12, 0), env={}) is False
+    assert speak.in_quiet_hours("09:00-17:00", datetime(2026, 1, 1, 12, 0), env={}) is True
+    assert speak.in_quiet_hours("", datetime(2026, 1, 1, 12, 0), env={}) is False
+    assert speak.in_quiet_hours("garbage", datetime(2026, 1, 1, 12, 0), env={}) is False
+    assert (
+        speak.in_quiet_hours(
+            "22:00-08:00",
+            datetime(2026, 1, 1, 23, 0),
+            env={"SPEAK_SUMMARY_IGNORE_QUIET": "1"},
+        )
+        is False
+    )
 
 
 def test_say_payload_bounds_and_mode():

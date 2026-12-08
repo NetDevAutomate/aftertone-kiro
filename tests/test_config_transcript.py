@@ -89,3 +89,28 @@ def test_tail_read_large_file(env):
     assert p.stat().st_size > transcript.TAIL_BYTES
     msg = transcript.last_assistant_message(p)
     assert msg is not None and msg.id == "m599"
+
+
+def test_last_assistant_message_prefers_tagged_row_within_same_turn(env):
+    rows = [
+        {"id": "u1", "timestamp": "", "payload": {"type": "user", "content": "turn 1"}},
+        assistant_row("m1", "Old <spoken_summary>Old turn!!</spoken_summary>"),
+        {"id": "u2", "timestamp": "", "payload": {"type": "user", "content": "turn 2"}},
+        assistant_row("m2", "Done.\n<spoken_summary>Current turn!!</spoken_summary>"),
+        assistant_row("m3", "Trailing note without tag."),
+    ]
+    p = write_session(env["kiro"], "sess_turn", rows)
+    msg = transcript.last_assistant_message(p)
+    assert msg is not None and msg.id == "m2"
+
+
+def test_last_assistant_message_never_replays_previous_turn_tag(env):
+    rows = [
+        {"id": "u1", "timestamp": "", "payload": {"type": "user", "content": "turn 1"}},
+        assistant_row("m1", "Old <spoken_summary>Old turn!!</spoken_summary>"),
+        {"id": "u2", "timestamp": "", "payload": {"type": "user", "content": "turn 2"}},
+        assistant_row("m2", "Plain reply in turn 2 with no tag."),
+    ]
+    p = write_session(env["kiro"], "sess_no_replay", rows)
+    msg = transcript.last_assistant_message(p)
+    assert msg is not None and msg.id == "m2"

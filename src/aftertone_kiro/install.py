@@ -97,10 +97,14 @@ def resolve_bin() -> str:
     return f"{shlex.quote(sys.executable)} -m aftertone_kiro"
 
 
-def hook_command(bin_cmd: str) -> str:
+def _shell_cmd(bin_cmd: str) -> str:
     if bin_cmd.startswith(("'", '"')) or " -m " in bin_cmd:
-        return f"{bin_cmd} hook"
-    return f"{shlex.quote(bin_cmd)} hook"
+        return bin_cmd
+    return shlex.quote(bin_cmd)
+
+
+def hook_command(bin_cmd: str) -> str:
+    return f"{_shell_cmd(bin_cmd)} hook"
 
 
 def hook_document(bin_cmd: str) -> dict:
@@ -164,10 +168,11 @@ def install(bin_cmd: Optional[str] = None, clean_legacy: bool = True) -> list:
     doc = hook_document(bin_cmd)
     _write(kiro / "hooks" / HOOK_FILE, json.dumps(doc, indent=2) + "\n", report)
 
+    quoted_bin = _shell_cmd(bin_cmd)
     for name in PROMPTS:
         _write(
             kiro / "prompts" / f"aftertone-{name}.md",
-            PROMPT_TEXT[name].format(bin=bin_cmd),
+            PROMPT_TEXT[name].format(bin=quoted_bin),
             report,
             mode=0o600,
         )

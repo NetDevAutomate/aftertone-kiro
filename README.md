@@ -87,6 +87,32 @@ adapter without touching Aftertone's Cursor/Claude/Codex side.
 - Session logs live at `~/.kiro/sessions/` on Linux too. `KIRO_HOME` overrides.
 - Python < 3.11 (Debian 11) has no `tomllib`; a flat key=value fallback reader is used.
 
+### SSH / remote sessions
+
+To run `kiro-cli` on a remote (even headless) host and hear summaries on your local machine:
+
+1. Keep Aftertone's `tts_daemon` running on your **local** machine (`127.0.0.1:8765`).
+2. Add a reverse port forward to your local `~/.ssh/config`:
+
+   ```sshconfig
+   Host my-remote-box
+       RemoteForward 18765 127.0.0.1:8765
+   ```
+
+3. Install `aftertone-kiro` on the remote host (`uv tool install ... && aftertone-kiro install`).
+   No local `~/aftertone` clone, ONNX weights, or audio packages are needed on the remote box.
+4. Verify from the SSH session:
+
+   ```bash
+   aftertone-kiro doctor
+   aftertone-kiro speak "SSH audio tunnel is live!!"
+   ```
+
+When `127.0.0.1:18765/healthz` answers (configurable via `ssh_forward_port` in `speak_summary.toml`
+or `AFTERTONE_REMOTE_PORT` / `AFTERTONE_REMOTE_URL`), `aftertone-kiro` reads the remote transcript,
+evaluates the remote session allowlist, and POSTs `/say` with `X-Aftertone-Remote: 1` through the
+tunnel. Over SSH with no active tunnel, hooks fail open silently (`skip ssh_no_tunnel`).
+
 ## Files written
 
 | Path | Purpose |
